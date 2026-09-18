@@ -129,7 +129,7 @@ Forward-looking rules for any `SECURITY DEFINER` Postgres function (RPC, RLS hel
 2. **Qualify columns when `RETURNS TABLE(...)` OUT params share names with table columns.** `RETURNS TABLE(id uuid, ...)` shadows `users.id`; a bare `WHERE id = auth.uid()` is ambiguous. Always qualify (`WHERE users.id = ...`).
 3. **Prefer `current_user_workspace_id()` over caller-supplied `workspace_id`** for authorization — a caller can pass any ID. Reserve `workspace_id` params for deliberately cross-workspace admin functions, gated on `is_super_user`.
 4. **Prefer SQL functions over PL/pgSQL** when no procedural logic is needed (avoids the OUT-param scoping traps).
-5. **`GRANT EXECUTE` to `authenticated`, `REVOKE EXECUTE` from `anon`** for any super-user-gated function (belt-and-suspenders behind the in-body gate).
+5. **`REVOKE EXECUTE ... FROM PUBLIC`, then `GRANT EXECUTE ... TO authenticated, service_role`** for every application RPC. Postgres grants EXECUTE on a new function to PUBLIC, and every role including `anon` is a member of PUBLIC, so `REVOKE ... FROM anon` removes nothing; three earlier migrations did exactly that and `anon` kept EXECUTE on all of them. Never revoke PUBLIC from `current_user_workspace_id()`: RLS policy expressions run as the caller, so `anon` losing it turns every unauthenticated query into a permission error instead of an empty result.
 
 ### Service-introspection discipline
 
