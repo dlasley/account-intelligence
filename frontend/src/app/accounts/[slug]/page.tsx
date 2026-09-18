@@ -173,7 +173,6 @@ export default async function AccountDetailPage({
     <main className="max-w-6xl p-8">
       <AccountViewTracker
         accountId={account.id}
-        accountSlug={account.slug}
         overallHealthScore={account.overall_health_score ?? null}
       />
       <div className="mb-6">

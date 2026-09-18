@@ -3,7 +3,7 @@
 import { useEffect } from 'react'
 import { usePathname } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import { identify, init, page, reset } from '@/lib/analytics'
+import { identify, init, page, reset, routePattern } from '@/lib/analytics'
 
 /**
  * Initializes PostHog on mount, wires auth-state identify/reset,
@@ -56,9 +56,10 @@ export default function PostHogProvider({ children }: { children: React.ReactNod
     return () => subscription.unsubscribe()
   }, [])
 
-  // Manual page tracking on route change (capture_pageview disabled in init)
+  // Manual page tracking on route change (capture_pageview disabled in init).
+  // The pattern, not the pathname, is what leaves the app.
   useEffect(() => {
-    page(pathname ?? undefined)
+    page(pathname ? routePattern(pathname) : undefined)
   }, [pathname])
 
   return <>{children}</>

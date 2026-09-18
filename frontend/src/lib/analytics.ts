@@ -55,9 +55,25 @@ export function identify(userId: string, traits: Record<string, unknown> = {}): 
 }
 
 /**
+ * Collapse dynamic path segments to their route pattern before a path reaches
+ * analytics. Account slugs derive from customer email domains, so a raw pathname
+ * identifies the customer to a third party; the pattern does not.
+ */
+export function routePattern(pathname: string): string {
+  return pathname
+    .replace(
+      /^\/admin\/workspaces\/[^/]+\/accounts\/[^/]+$/,
+      '/admin/workspaces/[slug]/accounts/[accountSlug]',
+    )
+    .replace(/^\/admin\/workspaces\/[^/]+\/accounts$/, '/admin/workspaces/[slug]/accounts')
+    .replace(/^\/accounts\/[^/]+$/, '/accounts/[slug]')
+}
+
+/**
  * Track a page view.
  * Called explicitly (capture_pageview is disabled in init) to avoid double-counting
  * in Next.js App Router where the provider renders once but routes change client-side.
+ * Callers pass a route pattern, not a raw pathname; see routePattern.
  */
 export function page(url?: string): void {
   if (!isEnabled()) return
