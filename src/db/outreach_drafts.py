@@ -124,3 +124,18 @@ def mark_draft_sent(
     if not result.data:
         raise ValueError("Draft already sent or not found")
     return _from_row(result.data[0])
+
+
+def revert_draft_send(client: Client, draft_id: UUID) -> None:
+    """Release a send claim so the draft can be retried.
+
+    Only a row still marked sent is touched; a draft already reverted or never
+    claimed is left alone.
+    """
+    (
+        client.table("outreach_drafts")
+        .update({"status": DraftStatus.DRAFT, "sent_at": None, "sent_by_user_id": None})
+        .eq("id", str(draft_id))
+        .eq("status", DraftStatus.SENT)
+        .execute()
+    )

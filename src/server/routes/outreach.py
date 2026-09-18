@@ -15,7 +15,13 @@ from src.db.accounts import get_account_by_slug
 from src.db.client import get_client
 from src.db.contacts import get_contact_by_id
 from src.db.narratives import get_current_narrative
-from src.db.outreach_drafts import get_active_draft, get_draft_by_id, mark_draft_sent, save_draft
+from src.db.outreach_drafts import (
+    get_active_draft,
+    get_draft_by_id,
+    mark_draft_sent,
+    revert_draft_send,
+    save_draft,
+)
 from src.db.signals import get_signals_for_account, insert_signal
 from src.db.workspaces import get_workspace_by_id
 from src.domain.outreach_draft import DraftIntent, DraftStatus, GeneratedBy, OutreachDraft
@@ -217,11 +223,20 @@ async def send_draft(draft_id: str, request: Request) -> JSONResponse:
     if not workspace or not workspace.outbound_sender_email:
         raise HTTPException(status_code=500, detail="Workspace outbound sender not configured")
 
-    # 8. Send via SendGrid
     api_key = os.environ.get("SENDGRID_API_KEY", "").strip()
     if not api_key:
         raise HTTPException(status_code=500, detail="SENDGRID_API_KEY not configured")
 
+    # 8. Claim the draft before any side effect. mark_draft_sent is a
+    # compare-and-swap on status = 'draft', so of two concurrent requests for
+    # the same draft exactly one proceeds; the other gets 409 and no email.
+    now = datetime.now(UTC)
+    try:
+        mark_draft_sent(client_db, draft.id, now, UUID(user_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail="Draft already sent") from exc
+
+    # 9. Send via SendGrid. On failure release the claim so a retry is possible.
     try:
         _send_email(
             api_key=api_key,
@@ -233,16 +248,10 @@ async def send_draft(draft_id: str, request: Request) -> JSONResponse:
             body=draft.body,
         )
     except RuntimeError as exc:
+        revert_draft_send(client_db, draft.id)
         raise HTTPException(
             status_code=502, detail="Email delivery failed — please retry."
         ) from exc
-
-    # 9. Mark draft sent
-    now = datetime.now(UTC)
-    try:
-        mark_draft_sent(client_db, draft.id, now, UUID(user_id))
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail="Draft already sent") from exc
 
     # 10. Insert outbound Signal
     signal = Signal(

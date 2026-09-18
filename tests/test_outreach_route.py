@@ -394,3 +394,65 @@ def test_send_valid_returns_200(monkeypatch):
 
     assert resp.status_code == 200
     assert resp.json() == {"status": "sent"}
+
+
+# ---------------------------------------------------------------------------
+# POST /outreach/send/{draft_id} — the status claim runs before the send
+# ---------------------------------------------------------------------------
+
+
+def test_send_lost_claim_returns_409_without_sending(monkeypatch):
+    client = _make_client(monkeypatch)
+    mock_db = _fake_db_client(monkeypatch)
+
+    with (
+        patch("src.server.routes.outreach.get_client", return_value=mock_db),
+        patch("src.server.routes.outreach.get_draft_by_id", return_value=_make_fake_draft()),
+        patch("src.server.routes.outreach.get_contact_by_id", return_value=_make_fake_contact()),
+        patch(
+            "src.server.routes.outreach.get_workspace_by_id",
+            return_value=_make_fake_workspace(),
+        ),
+        patch("src.server.routes.outreach.mark_draft_sent", side_effect=ValueError("claimed")),
+        patch("src.server.routes.outreach._send_email") as send,
+    ):
+        resp = client.post(
+            f"/outreach/send/{_DRAFT_ID}",
+            headers={"Authorization": f"Bearer {FAKE_TOKEN}"},
+        )
+
+    assert resp.status_code == 409
+    send.assert_not_called()
+
+
+def test_send_delivery_failure_releases_claim_returns_502(monkeypatch):
+    client = _make_client(monkeypatch)
+    mock_db = _fake_db_client(monkeypatch)
+
+    with (
+        patch("src.server.routes.outreach.get_client", return_value=mock_db),
+        patch("src.server.routes.outreach.get_draft_by_id", return_value=_make_fake_draft()),
+        patch("src.server.routes.outreach.get_contact_by_id", return_value=_make_fake_contact()),
+        patch(
+            "src.server.routes.outreach.get_workspace_by_id",
+            return_value=_make_fake_workspace(),
+        ),
+        patch(
+            "src.server.routes.outreach.mark_draft_sent",
+            return_value=_make_fake_draft(status="sent"),
+        ),
+        patch(
+            "src.server.routes.outreach._send_email",
+            side_effect=RuntimeError("SendGrid error 500"),
+        ),
+        patch("src.server.routes.outreach.revert_draft_send") as revert,
+        patch("src.server.routes.outreach.insert_signal") as insert,
+    ):
+        resp = client.post(
+            f"/outreach/send/{_DRAFT_ID}",
+            headers={"Authorization": f"Bearer {FAKE_TOKEN}"},
+        )
+
+    assert resp.status_code == 502
+    revert.assert_called_once()
+    insert.assert_not_called()
