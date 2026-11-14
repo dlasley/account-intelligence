@@ -193,6 +193,7 @@ def _process_fixtures(scenario: str, shift_to_recent: int | None = None) -> None
     from src.domain.account import Account, AccountStatus
     from src.domain.organization import Organization
     from src.domain.workspace import Workspace
+    from src.integrations.shapes import classify_structured_payload
     from src.pipeline.product_event import ProductEvent, normalize_product_event
     from src.pipeline.run import UNMATCHED_ACCOUNT_SLUG, process_event
     from src.signals.fixture_source import JsonFixtureSource
@@ -313,27 +314,28 @@ def _process_fixtures(scenario: str, shift_to_recent: int | None = None) -> None
     # Partition before shift so we can shift email and product independently.
     # Product event files (written by materialise.py) have "event_name" instead of "from_email".
     # Structured-signal files (pylon_ticket, plain_ticket, granola_note) are vendor-shaped
-    # dicts: Granola has "id" starting with "not_"; Pylon has a "data" key; Plain has a
-    # top-level "type" key — none of which match email or product shapes.
+    # dicts recognised by classify_structured_payload. A payload matching no shape, or
+    # more than one, is reported and skipped before anything is written.
     email_events_raw = []
     product_payloads_raw: list[dict] = []
     structured_payloads_raw: list[dict] = []
     for event in raw_events:
         payload = json.loads(event.raw_payload)
+        payload_ref = payload.get("external_id") or payload.get("id") or str(event.id)
         if "event_name" in payload and "from_email" not in payload:
             product_payloads_raw.append(payload)
-        elif (
-            payload.get("id", "").startswith("not_")  # Granola note
-            or "data" in payload  # Pylon ticket envelope
-            or (  # Plain ticket: top-level "type", no email/product keys
-                "type" in payload
-                and "from_email" not in payload
-                and "event_name" not in payload
-            )
-        ):
+            continue
+        try:
+            structured_source = classify_structured_payload(payload)
+        except ValueError as exc:
+            print(f"ERROR {payload_ref}: {exc}")
+            continue
+        if structured_source is not None:
             structured_payloads_raw.append(payload)
-        else:
+        elif "from_email" in payload:
             email_events_raw.append(event)
+        else:
+            print(f"ERROR {payload_ref}: unrecognised payload shape (keys: {sorted(payload)})")
 
     # --- Apply --shift-to-recent if requested ---
     # Structured signals (ticket/granola) are not shifted — they lack the external_id

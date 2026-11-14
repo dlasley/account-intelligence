@@ -614,3 +614,152 @@ class TestStructuredSignalOrchestration:
         pylon_events = [e for _, e in yield_events(scenario, _WORKSPACE_ID) if "data" in e]
         assert len(plain_events) == 2, f"Expected 2 Plain events; got {len(plain_events)}"
         assert len(pylon_events) == 2, f"Expected 2 Pylon events; got {len(pylon_events)}"
+
+
+class TestProcessStructuredSignalDict:
+    """Dispatch of raw vendor dicts to adapters and credential kinds."""
+
+    @staticmethod
+    def _first_event(tmp_path, source_type: str) -> dict:
+        yaml_file = tmp_path / "dispatch.yaml"
+        yaml_file.write_text(
+            "version: 1\n"
+            "name: dispatch\n"
+            "seed: 5\n"
+            "accounts:\n"
+            "  - slug: acme\n"
+            "    name: Acme Corp\n"
+            "    primary_domain: acme.com\n"
+            "signals:\n"
+            f"  - source_type: {source_type}\n"
+            "    account_slug: acme\n"
+            "    count: 1\n"
+        )
+        scenario = load_scenario(yaml_file)
+        event = next(event for _slug, event in yield_events(scenario, _WORKSPACE_ID))
+        assert isinstance(event, dict)
+        return event
+
+    def test_unrecognised_shape_raises_and_skips_normalisation(self):
+        from src.synthetic.orchestrator import _process_structured_signal_dict
+
+        with patch("src.pipeline.structured_signal.normalize_structured_signal") as mock_norm:
+            with pytest.raises(ValueError, match="Unrecognised"):
+                _process_structured_signal_dict(
+                    {"foo": "bar"}, _WORKSPACE_ID, "Test Workspace", MagicMock()
+                )
+
+        mock_norm.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("source_type", "credential_kind"),
+        [
+            ("plain_ticket", "plain_webhook_secret"),
+            ("pylon_ticket", "pylon_webhook_secret"),
+            ("granola_note", "granola_api_key"),
+        ],
+    )
+    def test_vendor_envelope_dispatches_with_its_credential_kind(
+        self, tmp_path, source_type, credential_kind
+    ):
+        from src.synthetic.orchestrator import _process_structured_signal_dict
+
+        event = self._first_event(tmp_path, source_type)
+
+        with patch("src.pipeline.structured_signal.normalize_structured_signal") as mock_norm:
+            _process_structured_signal_dict(event, _WORKSPACE_ID, "Test Workspace", MagicMock())
+
+        mock_norm.assert_called_once()
+        assert mock_norm.call_args.args[4] == credential_kind
+
+    def test_pylon_status_changed_returns_none_without_normalising(self):
+        import random
+        from datetime import UTC, datetime
+
+        from src.synthetic.generators.ticket_pylon import generate_pylon_ticket_payload
+        from src.synthetic.orchestrator import _process_structured_signal_dict
+        from src.synthetic.scenario import AxesSpec, SignalSpec
+
+        spec = SignalSpec(source_type="pylon_ticket", account_slug="acme", count=1, axes=AxesSpec())
+        payloads = [
+            generate_pylon_ticket_payload(
+                spec=spec,
+                rng=random.Random(seed),
+                now=datetime(2026, 2, 1, tzinfo=UTC),
+                signal_index=seed,
+                scenario_name="status-changed",
+                account_name="Acme Corp",
+                primary_domain="acme.com",
+                signal_index_within_spec=1,
+            )
+            for seed in range(50)
+        ]
+        status_changed = next(p for p in payloads if p["data"]["type"] == "issue.status_changed")
+
+        # The dispatcher imports normalize_structured_signal locally, so patching the
+        # defining module intercepts the call.
+        with patch("src.pipeline.structured_signal.normalize_structured_signal") as mock_norm:
+            result = _process_structured_signal_dict(
+                status_changed, _WORKSPACE_ID, "Test Workspace", MagicMock()
+            )
+
+        assert result is None
+        mock_norm.assert_not_called()
+
+
+class TestProcessFixturesPartition:
+    """Payloads that match no shape, or several, are reported and never persisted."""
+
+    @staticmethod
+    def _write_scenario(root: Path, payloads: dict[str, dict]) -> None:
+        scenario = root / "partition-test"
+        (scenario / "signals" / "acme").mkdir(parents=True)
+        (scenario / "organization.json").write_text(json.dumps({"slug": "org", "name": "Org"}))
+        (scenario / "workspace.json").write_text(
+            json.dumps({"slug": "ws", "name": "Ws", "organization_slug": "org"})
+        )
+        for name, payload in payloads.items():
+            (scenario / "signals" / "acme" / name).write_text(json.dumps(payload))
+
+    def test_unrecognised_and_ambiguous_payloads_are_reported_not_inserted(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        from types import SimpleNamespace
+
+        from src.worker import _process_fixtures
+
+        email = {
+            "external_id": "email-1",
+            "from_email": "a@acme.com",
+            "occurred_at": "2026-02-01T00:00:00Z",
+        }
+        unrecognised = {"external_id": "mystery-1", "foo": "bar"}
+        ambiguous = {"id": "not_ambig", "data": {"type": "issue.created"}}
+        self._write_scenario(
+            tmp_path,
+            {"000.json": email, "001.json": unrecognised, "002.json": ambiguous},
+        )
+        monkeypatch.setenv("FIXTURES_ROOT", str(tmp_path))
+
+        config = SimpleNamespace(health_scoring=SimpleNamespace(dimensions=[]))
+        with (
+            patch("src.db.client.get_client"),
+            patch("src.db.organizations.upsert_organization", side_effect=lambda c, o: o),
+            patch("src.db.workspaces.upsert_workspace", side_effect=lambda c, w: w),
+            patch("src.db.dimension_configs.seed_dimension_configs"),
+            patch("src.db.accounts.upsert_account"),
+            patch("src.db.accounts.get_accounts_for_workspace", return_value=[]),
+            patch("src.config.loader.load_config", return_value=config),
+            patch("src.pipeline.run.process_event", side_effect=RuntimeError("stop")),
+            patch("src.synthetic.orchestrator._process_structured_signal_dict") as mock_struct,
+            patch("src.db.raw_inbound_events.insert_raw_event") as mock_insert,
+        ):
+            _process_fixtures("partition-test")
+
+        out = capsys.readouterr().out
+        assert "ERROR mystery-1" in out
+        assert "ERROR not_ambig" in out
+        assert "Ambiguous" in out
+        inserted = [json.loads(c.args[1].raw_payload) for c in mock_insert.call_args_list]
+        assert inserted == [email]
+        mock_struct.assert_not_called()

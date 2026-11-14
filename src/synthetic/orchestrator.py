@@ -357,7 +357,7 @@ def run_scenario(
             )
             signals.append(result.signal)
         elif isinstance(event, dict):
-            # Structured-signal modalities (plain_ticket, granola_note).
+            # Structured-signal modalities (plain_ticket, pylon_ticket, granola_note).
             # Route through the appropriate production adapter then normalize_structured_signal.
             # Never bypass production normalisation (ADR-015 §D1).
             signal = _process_structured_signal_dict(event, workspace_id, workspace_name, client)
@@ -374,77 +374,45 @@ def _process_structured_signal_dict(
 ) -> Signal | None:
     """Route a raw dict through the correct production adapter + normalizer.
 
-    Dispatch rules (first match wins):
-    1. ``payload.get("id", "").startswith("not_")``  → Granola note
-    2. ``"data" in payload``                          → Pylon ticket ({"data": {...}} envelope)
-    3. otherwise                                      → Plain ticket (top-level "type" key)
+    The vendor is recognised by ``classify_structured_payload``; a payload that
+    matches no known shape raises ValueError rather than being routed anywhere.
 
     The synthetic credential_id is a zero UUID (no real credential exists during
     synthesis; the normalizer uses it only for audit tagging).
-
-    BOTH COPIES MUST CHANGE TOGETHER — see worker.py:317-326. The shape-based
-    partitioning cascade in worker._process_fixtures (Granola startswith → Pylon
-    "data" key → Plain top-level "type") is duplicated here. Adding a fifth
-    structured-signal source (Stripe, Intercom, Salesforce, Svix shapes would
-    collide) requires updating both call sites or the materialise path and
-    live-simulation path silently diverge — and this copy's bare ``else`` falls
-    through to Plain, so the misroute is silent, not a loud error.
     """
     from uuid import UUID as _UUID
 
+    from src.integrations.granola.adapter import parse_granola_note
+    from src.integrations.plain.adapter import parse_plain_event
+    from src.integrations.pylon.adapter import parse_pylon_event
+    from src.integrations.shapes import classify_structured_payload
     from src.pipeline.structured_signal import normalize_structured_signal
 
     _SYNTHETIC_CREDENTIAL_ID = _UUID(int=0)
 
-    note_id: str = payload.get("id", "")
-
-    if note_id.startswith("not_"):
-        # Granola note
-        from src.integrations.granola.adapter import parse_granola_note
-
+    source = classify_structured_payload(payload)
+    if source == SourceType.GRANOLA_NOTE:
         structured = parse_granola_note(payload, _SYNTHETIC_CREDENTIAL_ID)
-        if structured is None:
-            return None
-        result = normalize_structured_signal(
-            structured,
-            workspace_id,
-            workspace_name,
-            _SYNTHETIC_CREDENTIAL_ID,
-            "granola_api_key",
-            client,  # type: ignore[arg-type]
-        )
-        return result.signal
-    elif "data" in payload:
-        # Pylon ticket event — {"data": {"id": ..., "type": ..., "issue": {...}}}
-        from src.integrations.pylon.adapter import parse_pylon_event
-
-        event_type: str = payload["data"].get("type", "")
-        structured = parse_pylon_event(payload, event_type, _SYNTHETIC_CREDENTIAL_ID)
-        if structured is None:
-            return None
-        result = normalize_structured_signal(
-            structured,
-            workspace_id,
-            workspace_name,
-            _SYNTHETIC_CREDENTIAL_ID,
-            "pylon_webhook_secret",
-            client,  # type: ignore[arg-type]
-        )
-        return result.signal
+        credential_kind = "granola_api_key"
+    elif source == SourceType.PYLON_TICKET:
+        structured = parse_pylon_event(payload, payload["data"]["type"], _SYNTHETIC_CREDENTIAL_ID)
+        credential_kind = "pylon_webhook_secret"
+    elif source == SourceType.PLAIN_TICKET:
+        structured = parse_plain_event(payload, payload["type"], _SYNTHETIC_CREDENTIAL_ID)
+        credential_kind = "plain_webhook_secret"
     else:
-        # Plain ticket event — top-level "type" field
-        from src.integrations.plain.adapter import parse_plain_event
-
-        plain_event_type: str = payload.get("type", "")
-        structured = parse_plain_event(payload, plain_event_type, _SYNTHETIC_CREDENTIAL_ID)
-        if structured is None:
-            return None
-        result = normalize_structured_signal(
-            structured,
-            workspace_id,
-            workspace_name,
-            _SYNTHETIC_CREDENTIAL_ID,
-            "plain_webhook_secret",
-            client,  # type: ignore[arg-type]
+        raise ValueError(
+            f"Unrecognised structured payload shape (top-level keys: {sorted(payload)})"
         )
-        return result.signal
+
+    if structured is None:
+        return None
+    result = normalize_structured_signal(
+        structured,
+        workspace_id,
+        workspace_name,
+        _SYNTHETIC_CREDENTIAL_ID,
+        credential_kind,
+        client,  # type: ignore[arg-type]
+    )
+    return result.signal
