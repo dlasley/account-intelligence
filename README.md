@@ -188,7 +188,6 @@ account-intelligence/
 | `SUPABASE_URL` | Yes | Supabase project URL |
 | `SUPABASE_SERVICE_ROLE_KEY` | Yes | Service-role key for worker writes |
 | `SUPABASE_ANON_KEY` | No | Not read by the worker itself; canonical value the frontend's `NEXT_PUBLIC_SUPABASE_ANON_KEY` mirrors |
-| `SUPABASE_ACCESS_TOKEN` | No | Supabase MCP server only; not read by the worker at runtime |
 | `SUPABASE_PROJECT_REF` | No | Supabase MCP server only, substituted into `.mcp.json` URLs; not read by the worker at runtime |
 | `WEBHOOK_SECRET` | Yes | HMAC token for SendGrid inbound validation |
 | `SCHEDULER_SECRET` | Yes | Bearer token for Cloud Scheduler auth on `/run-narratives` and `/run-polls` |

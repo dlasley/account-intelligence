@@ -62,7 +62,7 @@ Full data-flow (inbound email → routing → narrative generation → audit) in
 Copy [.env.example](.env.example) to `.env`. Never commit `.env` (gitignored; settings deny-list blocks edits).
 
 - **LLM providers**: `ANTHROPIC_API_KEY` (narrative generation; outreach uses templates, no LLM); `OPENAI_API_KEY` (audit harness — GPT-5-mini as cross-vendor auditor).
-- **Supabase (worker)**: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ACCESS_TOKEN` (MCP), `SUPABASE_PROJECT_REF` (MCP, substituted into `.mcp.json` URLs).
+- **Supabase (worker)**: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_PROJECT_REF` (MCP, substituted into `.mcp.json` URLs). The Supabase MCP servers authenticate through Claude Code's OAuth login, so no personal access token is needed.
 - **Supabase (frontend)**: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_WORKER_URL` (Cloud Run URL the frontend calls for outreach context).
 - **Inbound email**: `INBOUND_DOMAIN` (public-repo files use `signal.example.com` as the RFC-2606 placeholder).
 - **Outreach + API**: `SENDGRID_API_KEY`, `CORS_ORIGINS`, `WEBHOOK_SECRET`, `SCHEDULER_SECRET`, `FASTAPI_DEBUG` (enables the service-introspection endpoints locally — see [§Service-introspection discipline](#service-introspection-discipline)), `LOG_LEVEL` (defaults `WARNING`).
