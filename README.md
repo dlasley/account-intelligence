@@ -186,8 +186,7 @@ account-intelligence/
 | `ANTHROPIC_API_KEY` | Yes | Narrative generation (Claude API) |
 | `OPENAI_API_KEY` | No | Audit harness only (`scripts/audit_narratives.py`). Required to run the cross-model narrative audit; not used by the worker proper. |
 | `SUPABASE_URL` | Yes | Supabase project URL |
-| `SUPABASE_SERVICE_ROLE_KEY` | Yes | Service-role key for worker writes |
-| `SUPABASE_ANON_KEY` | No | Not read by the worker itself; canonical value the frontend's `NEXT_PUBLIC_SUPABASE_ANON_KEY` mirrors |
+| `SUPABASE_SERVICE_ROLE_KEY` | Yes | Supabase secret key (`sb_secret_…`, or a local stack's service-role key) for worker reads and writes; bypasses RLS. Use a separate secret key per environment. |
 | `SUPABASE_PROJECT_REF` | No | Supabase MCP server only, substituted into `.mcp.json` URLs; not read by the worker at runtime |
 | `WEBHOOK_SECRET` | Yes | HMAC token for SendGrid inbound validation |
 | `SCHEDULER_SECRET` | Yes | Bearer token for Cloud Scheduler auth on `/run-narratives` and `/run-polls` |
@@ -210,7 +209,7 @@ account-intelligence/
 | Variable | Required | Notes |
 |---|---|---|
 | `NEXT_PUBLIC_SUPABASE_URL` | Yes | Same value as `SUPABASE_URL` |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Yes | Supabase anon key (safe in client bundle; RLS controls access) |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Yes | Supabase publishable key (`sb_publishable_…`, or a local stack's anon key). Public by design; RLS controls access. In Vercel, store it as a Config variable, not a Secret. |
 | `NEXT_PUBLIC_WORKER_URL` | Yes | Cloud Run service URL. Use `http://localhost:8080` locally. |
 | `NEXT_PUBLIC_POSTHOG_ENABLED` | No | Defaults to `false`; analytics no-op without it |
 | `NEXT_PUBLIC_POSTHOG_KEY` | No | Required only when analytics are enabled |
