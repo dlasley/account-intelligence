@@ -138,6 +138,21 @@ def test_duplicate_event_id_returns_duplicate_true():
     mock_audit.assert_not_called()
 
 
+def test_audit_failure_does_not_fail_ingest():
+    event = _make_event(contact_email=None)
+
+    with (
+        patch(
+            "src.pipeline.product_event.insert_signal",
+            side_effect=lambda _c, signal: (signal, False),
+        ),
+        patch("src.pipeline.product_event.insert_audit_event", side_effect=RuntimeError("db down")),
+    ):
+        result = normalize_product_event(event, _WS_ID, _WS_NAME, _API_KEY_ID, client=None)
+
+    assert result.duplicate is False
+
+
 def test_synthesize_subject_includes_email_and_event():
     line = _synthesize_subject("priya@example.com", "feature_activated")
     assert "priya@example.com" in line

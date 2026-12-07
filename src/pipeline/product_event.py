@@ -161,6 +161,8 @@ def normalize_product_event(
                 metadata={"source": "product_event", "event_name": event.event_name},
             )
         except Exception:
+            # The signal is already persisted and insert_audit_event has logged the failure;
+            # raising would make the client retry an event that was stored.
             pass
 
     return IngestResult(signal=persisted, duplicate=duplicate)
