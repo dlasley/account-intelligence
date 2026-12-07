@@ -150,12 +150,9 @@ def yield_events(
     # Dispatch table: source_type string → generator callable
     # Adding a new modality is one entry here + one new generator module.
     #
-    # source_type dispatch decision (ADR-020 Phase 4.5):
-    #   "plain_ticket"  — Phase 4 original; Plain-shaped payloads → parse_plain_event
-    #   "pylon_ticket"  — Phase 4.5 new;    Pylon-shaped payloads → parse_pylon_event
-    # The unqualified "ticket" value was never used; explicit vendor-qualified names
-    # are required to keep cross-vendor dispatch unambiguous. Existing scenario YAMLs
-    # using "plain_ticket" continue to work without modification.
+    # Ticket source types are vendor-qualified to keep cross-vendor dispatch unambiguous:
+    #   "plain_ticket"  — Plain-shaped payloads → parse_plain_event
+    #   "pylon_ticket"  — Pylon-shaped payloads → parse_pylon_event
     dispatch: dict[str, object] = {
         "inbound_email": generate_email_payload,
         "json_fixture": generate_email_payload,  # same generator; source_type overrideable
