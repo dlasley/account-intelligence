@@ -161,7 +161,7 @@ account-intelligence/
 │   ├── synthetic-scenarios/      # YAML scenarios driving the synthetic generator + audit corpus
 │   └── narrative-baselines/      # Phase 4c committed snapshots of audit-clean narratives
 ├── supabase/
-│   └── migrations/               # 32 numbered SQL migrations (baseline + incremental, 000001–000032)
+│   └── migrations/               # 33 numbered SQL migrations (baseline + incremental, 000001–000033)
 ├── frontend/                     # Next.js 15 App Router frontend
 │   └── src/
 │       ├── app/                  # Pages: / (redirects to /accounts), /login, /accounts, /accounts/[slug], /admin, /admin/workspaces/[slug]/accounts, /admin/workspaces/[slug]/accounts/[accountSlug]
