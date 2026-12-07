@@ -61,6 +61,8 @@ class NormalizeResult:
     # None for outbound signals — internal sender is a workspace User, not a Contact
     author_contact: Contact | None
     recipient_contacts: list[Contact]
+    # The decoded event.raw_payload, for the router; parsed once here per ingest.
+    raw_payload: dict
 
 
 def normalize(
@@ -162,4 +164,9 @@ def normalize(
         metadata={"external_id": signal.external_id},
     )
 
-    return NormalizeResult(signal=signal, author_contact=author, recipient_contacts=recipients)
+    return NormalizeResult(
+        signal=signal,
+        author_contact=author,
+        recipient_contacts=recipients,
+        raw_payload=raw_payload,
+    )

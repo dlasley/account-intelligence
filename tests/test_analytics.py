@@ -374,7 +374,12 @@ def test_signal_unmatched_fires_when_routed_to_unmatched_account(monkeypatch):
         mock_normalize.return_value = type(
             "R",
             (),
-            {"signal": mock_signal, "author_contact": None, "recipient_contacts": []},
+            {
+                "signal": mock_signal,
+                "author_contact": None,
+                "recipient_contacts": [],
+                "raw_payload": {},
+            },
         )()
 
         from src.pipeline.run import process_event
@@ -478,7 +483,12 @@ def test_signal_unmatched_does_not_fire_when_truly_orphan(monkeypatch):
         mock_normalize.return_value = type(
             "R",
             (),
-            {"signal": mock_signal, "author_contact": None, "recipient_contacts": []},
+            {
+                "signal": mock_signal,
+                "author_contact": None,
+                "recipient_contacts": [],
+                "raw_payload": {},
+            },
         )()
 
         from src.pipeline.run import process_event

@@ -63,6 +63,11 @@ def _run_normalize(event: RawInboundEvent, internal_domains=None):
         return normalize(event, _WS_ID, domains, client=None)
 
 
+def test_normalize_result_carries_decoded_raw_payload():
+    result = _run_normalize(_make_event())
+    assert result.raw_payload == _PAYLOAD
+
+
 def test_normalize_returns_signal_with_correct_external_id():
     result = _run_normalize(_make_event())
     assert result.signal.external_id == "fixture-test-001"

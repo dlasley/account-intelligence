@@ -1,4 +1,3 @@
-import json
 import logging
 from uuid import UUID
 
@@ -53,9 +52,12 @@ def process_event(
         thread_accounts = {signal.thread_id: ordered_ids}
 
     # 3. Route
-    payload = json.loads(event.raw_payload)
     routing = route(
-        payload, workspace, accounts, thread_accounts, inbound_address=workspace.inbound_address
+        result.raw_payload,
+        workspace,
+        accounts,
+        thread_accounts,
+        inbound_address=workspace.inbound_address,
     )
 
     # 4. Persist any newly auto-discovered candidate account
