@@ -48,14 +48,45 @@ from src.simulator.spec import TrajectoryEntry, TrajectorySpec, load_spec, save_
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
-# Opus 4.6 pricing constants (update when model changes)
+# Narrative-model pricing, USD per million tokens (Anthropic first-party rates)
 # ---------------------------------------------------------------------------
+# Keyed by the exact model id the generator sends. A model missing from this
+# table raises rather than being priced at another model's rates, so a model
+# swap cannot silently report the old model's cost. The cache-read rate is not
+# a fixed fraction of input across model generations, so each entry states it.
+# Cache-write tokens (1.25x input) are not returned by the generator and are
+# therefore not counted here.
 
-_OPUS_4_6_PRICING = {
-    "input_per_m": 15.0,   # USD per million input tokens
-    "output_per_m": 75.0,  # USD per million output tokens
-    "cached_per_m": 1.50,  # USD per million cached input tokens
+_NARRATIVE_MODEL_PRICING: dict[str, dict[str, float]] = {
+    "claude-opus-4-6": {"input_per_m": 5.00, "output_per_m": 25.00, "cached_per_m": 0.50},
+    "claude-opus-5-5": {"input_per_m": 4.00, "output_per_m": 20.00, "cached_per_m": 0.20},
+    "claude-sonnet-4-6": {"input_per_m": 3.00, "output_per_m": 15.00, "cached_per_m": 0.30},
+    "claude-sonnet-5-5": {"input_per_m": 2.00, "output_per_m": 10.00, "cached_per_m": 0.10},
 }
+
+
+def narrative_cost_usd(
+    model: str, input_tokens: int, output_tokens: int, cached_tokens: int
+) -> float:
+    """Cost of one narrative call at ``model``'s rates.
+
+    ``input_tokens`` is the uncached input count as the Anthropic API reports it
+    (cache reads are reported separately in ``cached_tokens``).
+
+    Raises:
+        KeyError: ``model`` has no entry in ``_NARRATIVE_MODEL_PRICING``.
+    """
+    try:
+        rates = _NARRATIVE_MODEL_PRICING[model]
+    except KeyError:
+        raise KeyError(
+            f"no pricing for narrative model {model!r}; add it to _NARRATIVE_MODEL_PRICING"
+        ) from None
+    return (
+        input_tokens / 1_000_000 * rates["input_per_m"]
+        + output_tokens / 1_000_000 * rates["output_per_m"]
+        + cached_tokens / 1_000_000 * rates["cached_per_m"]
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -560,11 +591,7 @@ def _process_week(
     )
     result.narratives_generated += 1
 
-    # Accumulate cost at Opus 4.6 pricing.
-    input_cost = input_tok / 1_000_000 * _OPUS_4_6_PRICING["input_per_m"]
-    output_cost = output_tok / 1_000_000 * _OPUS_4_6_PRICING["output_per_m"]
-    cached_cost = cached_tok / 1_000_000 * _OPUS_4_6_PRICING["cached_per_m"]
-    result.cost_usd += input_cost + output_cost + cached_cost
+    result.cost_usd += narrative_cost_usd(narrative.model, input_tok, output_tok, cached_tok)
 
     logger.info(
         "%s status=narrative_complete narrative_id=%s engagement=%s",
@@ -618,6 +645,7 @@ def run(config: ExecutorConfig, client: Any) -> ExecutionResult:
     )
 
     if not config.dry_run:
+        narrative_cost_usd(config.model or workspace_config.narrative_generation.model, 0, 0, 0)
         _warn_existing_production_narratives(
             config.workspace_slug, spec, client, force=config.force
         )

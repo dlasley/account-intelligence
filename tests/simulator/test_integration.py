@@ -25,6 +25,7 @@ from src.simulator.spec import (
     load_spec,
     save_spec,
 )
+from tests.simulator.helpers import priced_config, priced_narrative
 
 # ---------------------------------------------------------------------------
 # Helpers: minimal domain objects (mirrors test_executor.py helpers)
@@ -86,11 +87,8 @@ def _make_supabase_client() -> MagicMock:
 
 
 def _make_narrative(narrative_id: uuid.UUID | None = None) -> MagicMock:
-    narr = MagicMock()
+    narr = priced_narrative()
     narr.id = narrative_id or uuid.uuid4()
-    narr.engagement = 70
-    narr.sentiment = 65
-    narr.signals_considered = []
     return narr
 
 
@@ -176,7 +174,7 @@ def test_full_pipeline_smoke(tmp_path: Path) -> None:
         ) as mock_gen,
         patch(
             "src.config.loader.load_config",
-            return_value=MagicMock(),
+            return_value=priced_config(),
         ),
     ):
         result = run(config, mock_client)
@@ -244,7 +242,7 @@ def test_dry_run_produces_no_llm_calls(tmp_path: Path) -> None:
         ) as mock_gen,
         patch(
             "src.config.loader.load_config",
-            return_value=MagicMock(),
+            return_value=priced_config(),
         ),
     ):
         result = run(config, mock_client)
@@ -306,7 +304,7 @@ def test_completed_spec_is_idempotent(tmp_path: Path) -> None:
         ) as mock_gen,
         patch(
             "src.config.loader.load_config",
-            return_value=MagicMock(),
+            return_value=priced_config(),
         ),
     ):
         result = run(config, mock_client)
@@ -361,7 +359,7 @@ def test_spec_generated_at_survives_save_reload(tmp_path: Path) -> None:
         ),
         patch(
             "src.config.loader.load_config",
-            return_value=MagicMock(),
+            return_value=priced_config(),
         ),
     ):
         run(config, mock_client)
@@ -441,7 +439,7 @@ def test_accounts_filter_integration(tmp_path: Path) -> None:
         ),
         patch(
             "src.config.loader.load_config",
-            return_value=MagicMock(),
+            return_value=priced_config(),
         ),
     ):
         result = run(config, mock_client)
@@ -512,7 +510,7 @@ def test_force_reprocesses_completed_entries(tmp_path: Path) -> None:
             "src.simulator.executor._generate_narrative_for_week",
             return_value=(_make_narrative(), 100, 50, 20),
         ) as mock_gen_no_force,
-        patch("src.config.loader.load_config", return_value=MagicMock()),
+        patch("src.config.loader.load_config", return_value=priced_config()),
     ):
         result_no_force = run(config_no_force, mock_client)
 
@@ -541,7 +539,7 @@ def test_force_reprocesses_completed_entries(tmp_path: Path) -> None:
             "src.simulator.executor._generate_narrative_for_week",
             return_value=(_make_narrative(), 100, 50, 20),
         ) as mock_gen_force,
-        patch("src.config.loader.load_config", return_value=MagicMock()),
+        patch("src.config.loader.load_config", return_value=priced_config()),
     ):
         result_force = run(config_force, mock_client)
 

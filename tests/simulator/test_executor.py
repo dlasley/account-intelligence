@@ -50,6 +50,7 @@ from src.simulator.spec import (
     load_spec,
     save_spec,
 )
+from tests.simulator.helpers import priced_config, priced_narrative
 
 # ---------------------------------------------------------------------------
 # Helpers: minimal domain objects
@@ -170,11 +171,8 @@ def _patch_executor_deps(
     mock_account = _make_account()
     mock_signal = MagicMock()
     mock_signal.id = uuid.uuid4()
-    mock_narrative = MagicMock()
+    mock_narrative = priced_narrative()
     mock_narrative.id = uuid.uuid4()
-    mock_narrative.engagement = 70
-    mock_narrative.sentiment = 65
-    mock_narrative.signals_considered = []
 
     patches: list[Any] = []
 
@@ -221,7 +219,7 @@ def _patch_executor_deps(
     patches.append(
         patch(
             "src.config.loader.load_config",
-            return_value=MagicMock(),
+            return_value=priced_config(),
         )
     )
 
