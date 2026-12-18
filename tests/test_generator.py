@@ -915,7 +915,7 @@ def test_generate_narrative_retries_once_on_json_decode_error(caplog):
 )
 @pytest.mark.skipif(
     not FIXTURE_DIR.exists(),
-    reason="quantas-labs pilot data moved to .private/; not present in tracked tree",
+    reason="quantas-labs fixtures are kept in .private/; not present in tracked tree",
 )
 def test_generate_formation_bio():
     """Full generation against real Claude API using fixture signals (no Supabase)."""

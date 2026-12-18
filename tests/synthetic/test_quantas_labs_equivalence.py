@@ -37,7 +37,7 @@ _NOW = datetime(2026, 1, 1, 0, 0, 0, tzinfo=UTC)
 
 if not _ACCOUNTS_DIR.exists() or not _SCENARIO_PATH.exists():
     pytest.skip(
-        "quantas-labs pilot data moved to .private/; not present in tracked tree",
+        "quantas-labs fixtures are kept in .private/; not present in tracked tree",
         allow_module_level=True,
     )
 

@@ -71,7 +71,7 @@ FIXTURE_DIR = Path("fixtures/quantas-labs-shaped")
 
 if not FIXTURE_DIR.exists():
     pytest.skip(
-        "quantas-labs pilot data moved to .private/; not present in tracked tree",
+        "quantas-labs fixtures are kept in .private/; not present in tracked tree",
         allow_module_level=True,
     )
 

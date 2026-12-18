@@ -9,7 +9,7 @@ _QUANTAS_LABS_SHAPED = Path("fixtures/quantas-labs-shaped")
 
 @pytest.mark.skipif(
     not _QUANTAS_LABS_SHAPED.exists(),
-    reason="quantas-labs pilot data moved to .private/; not present in tracked tree",
+    reason="quantas-labs fixtures are kept in .private/; not present in tracked tree",
 )
 def test_worker_ingest_fixtures(capsys) -> None:
     main(["ingest-fixtures", "--scenario", "quantas-labs-shaped"])

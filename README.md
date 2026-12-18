@@ -46,7 +46,7 @@ The Python worker owns all signal processing, narrative generation, and health s
 
 ### Product telemetry path
 
-In addition to inbound email, the worker accepts product usage events via `POST /event` (ADR-012, ADR-013; renamed from `/ingest` on 2026-05-08 for privacy-aware naming). Events are authenticated with a workspace API key (`Authorization: Bearer pk_live_<16 hex>`).
+In addition to inbound email, the worker accepts product usage events via `POST /event` (ADR-012, ADR-013; renamed from `/ingest` on 2026-05-08 for privacy-aware naming). Events are authenticated with a workspace API key (`Authorization: Bearer pk_live_<64 hex>`).
 
 ```text
 Product Events (POST /event, Bearer pk_live_* API key)
@@ -242,7 +242,7 @@ Loads one of the four committed synthetic scenarios (`fixtures/synthetic/`) and 
 
 ### Run the full worker pipeline against a local database
 
-Needs Docker and the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started) — both free, neither needs a supabase.com account. `supabase start` runs a self-contained local stack (Postgres, Auth, PostgREST, Studio) in Docker; the 30 tracked migrations apply to it exactly as they would to a hosted project.
+Needs Docker and the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started) — both free, neither needs a supabase.com account. `supabase start` runs a self-contained local stack (Postgres, Auth, PostgREST, Studio) in Docker; the tracked migrations apply to it exactly as they would to a hosted project.
 
 ```bash
 supabase start

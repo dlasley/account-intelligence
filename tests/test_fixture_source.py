@@ -14,7 +14,7 @@ SCENARIO = Path("fixtures/quantas-labs-shaped")
 
 if not SCENARIO.exists():
     pytest.skip(
-        "quantas-labs pilot data moved to .private/; not present in tracked tree",
+        "quantas-labs fixtures are kept in .private/; not present in tracked tree",
         allow_module_level=True,
     )
 ROUTING_TEST_FILES = [

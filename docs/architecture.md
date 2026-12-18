@@ -151,7 +151,7 @@ ADR-012 (telemetry ingest) and [ADR-013](adr/adr-013-contact-account-linkage.md)
 
 ### Ingest Endpoint
 
-`POST /event` (renamed from `/ingest` on 2026-05-08 — privacy-aware naming, lower ad-blocker filter-list rate, matches Plausible's `/api/event`) accepts native or Segment payloads (single event or batch up to 500). Authentication is via `Authorization: Bearer pk_live_<16 hex>` — an ingest-scope API key stored in the `api_keys` table, not an environment variable (the API key scope name remains `"ingest"` as an internal auth identifier — endpoint and scope intentionally don't share names, mirroring GitHub's `/repos/...` endpoint with `repo` scope). The worker verifies the key by SHA-256 hash lookup with scope and expiry checks; `last_used_at` is fire-and-log.
+`POST /event` (renamed from `/ingest` on 2026-05-08 — privacy-aware naming, lower ad-blocker filter-list rate, matches Plausible's `/api/event`) accepts native or Segment payloads (single event or batch up to 500). Authentication is via `Authorization: Bearer pk_live_<64 hex>` — an ingest-scope API key stored in the `api_keys` table, not an environment variable (the API key scope name remains `"ingest"` as an internal auth identifier — endpoint and scope intentionally don't share names, mirroring GitHub's `/repos/...` endpoint with `repo` scope). The worker verifies the key by SHA-256 hash lookup with scope and expiry checks; `last_used_at` is fire-and-log.
 
 Rate limiting: in-memory sliding window per Cloud Run instance, keyed by key prefix. Configurable via `config/defaults.json` `api.ingest_rate_limit_per_minute`.
 
@@ -322,7 +322,7 @@ The frontend renders a template picker (intent tabs + radio buttons), a recommen
 
 ## Synthetic Data + Cross-Vendor Audit
 
-ADR-015 (synthetic data generator contract) and ADR-016 (cross-model audit harness) extend the test substrate beyond the 63 hand-authored Quantas Labs account fixtures that originally anchored the pipeline's regression tests. Those fixtures are pilot-derived and live in `.private/`, not in this tracked tree — see the Test Layer section below for how the equivalence test degrades gracefully in their absence. Synthetic generation is additive on top of them.
+ADR-015 (synthetic data generator contract) and ADR-016 (cross-model audit harness) extend the test substrate beyond the 63 hand-authored Quantas Labs account fixtures that originally anchored the pipeline's regression tests. Those fixtures are synthetic signals modeled on public website information, and live in `.private/`, not in this tracked tree — see the Test Layer section below for how the equivalence test degrades gracefully in their absence. Synthetic generation is additive on top of them.
 
 ### Synthetic Data Generator (ADR-015)
 
@@ -354,7 +354,7 @@ Scenarios are defined by an `AxesSpec` with 9 axes:
 - 8 structural: `contact_diversity`, `domain_mixing`, `message_length`, `response_cadence`, `language_register`, `threading_topology`, `sentiment_trajectory`, `cross_modal`
 - 1 topical: `concern_topic` (Rev 1) — 8 values: `none | pricing | outage | feature_gap | utilization_decline | competitive | success_expansion | renewal_pending`. Drives template-family selection.
 
-The audit corpus today comprises 11 narratives spanning 7 of 8 topic values (only `pricing` not yet exercised by a corpus scenario): 5 Phase 2a-b scenarios + 1 `expanding-champion` scenario — all 6 tracked in `fixtures/synthetic-scenarios/` — plus 5 from a `quantas-labs-baseline.yaml` scenario that regenerates the 63 hand-authored Quantas Labs fixtures via an `expected_routing` equivalence assertion. That baseline scenario and its underlying fixtures are pilot-derived and kept in `.private/`; they are not part of the public/tracked scenario set, so a contributor working from this repo can reproduce 6 of the 11 corpus narratives directly, not all 11.
+The audit corpus today comprises 11 narratives spanning 7 of 8 topic values (only `pricing` not yet exercised by a corpus scenario): 5 Phase 2a-b scenarios + 1 `expanding-champion` scenario — all 6 tracked in `fixtures/synthetic-scenarios/` — plus 5 from a `quantas-labs-baseline.yaml` scenario that regenerates the 63 hand-authored Quantas Labs fixtures via an `expected_routing` equivalence assertion. That baseline scenario and its underlying fixtures are synthetic, modeled on public website information, and kept in `.private/`; they are not part of the public/tracked scenario set, so a contributor working from this repo can reproduce 6 of the 11 corpus narratives directly, not all 11.
 
 ### Audit Harness (ADR-016)
 
@@ -396,7 +396,7 @@ narrative_audit_runs  ← 1 aggregate row (overall_passed, hard_gate_failures,
 
 **`audit_run_id` format** (D11): `ci_<sha8>_<unix-ts>` / `nightly_<YYYY-MM-DD>` / `manual_<hint>_<unix-ts>`. CHECK constraint on both tables enforces the regex.
 
-**Privacy**: signal body excerpts (300 chars per signal) are sent to OpenAI under the enterprise API agreement. `narrative_audits.reasoning` and `narrative_audits.details` JSONB may contain signal-derived content and are treated as PII-equivalent. Future pilot-data audit requires workspace consent.
+**Privacy**: signal body excerpts (300 chars per signal) are sent to OpenAI under the enterprise API agreement. `narrative_audits.reasoning` and `narrative_audits.details` JSONB may contain signal-derived content and are treated as PII-equivalent. Auditing real customer data requires workspace consent.
 
 **PostHog `$ai_evaluation` events**: PostHog LLM Analytics distinguishes `$ai_generation` (any LLM call, auto-captured by the OTel instrumentation described under LLM Observability in CLAUDE.md) from `$ai_evaluation` (a verdict on an AI event's output, which requires explicit capture). After writing the 5 criterion rows, the audit harness calls `track_ai_evaluation()` (`src/analytics.py`) once per criterion — one `$ai_evaluation` event per criterion, 5 per narrative audit — carrying `$ai_metric_name`/`$ai_metric_value` plus `audit_run_id`, `narrative_id`, and `audit_source`, and tagged with the OTel trace ID of the underlying OpenAI call so the evaluation correlates with its `$ai_generation` in the PostHog trace view. Fire-and-log: a capture failure logs a warning and does not fail the audit write.
 
@@ -405,7 +405,7 @@ narrative_audit_runs  ← 1 aggregate row (overall_passed, hard_gate_failures,
 Three test surfaces sit on top of the synthetic data substrate:
 
 - **`tests/synthetic/test_orchestrator.py` + `test_email_generator.py` + `test_product_generator.py`**: structural correctness of generators and orchestrator dispatch.
-- **`tests/synthetic/test_quantas_labs_equivalence.py`**: routing equivalence between synthetic regeneration and the 63 hand-authored Quantas Labs fixtures (per-account signal count + routing-method distribution + sender-domain set; ADR-015 §Test Req 8). The fixture data is pilot-derived and lives in `.private/`, not in this tracked tree — the test skips itself (rather than failing) when that data isn't present, which is the case in this public checkout.
+- **`tests/synthetic/test_quantas_labs_equivalence.py`**: routing equivalence between synthetic regeneration and the 63 hand-authored Quantas Labs fixtures (per-account signal count + routing-method distribution + sender-domain set; ADR-015 §Test Req 8). The fixture data is synthetic, modeled on public website information, and lives in `.private/`, not in this tracked tree — the test skips itself (rather than failing) when that data isn't present, which is the case in this public checkout.
 - **`tests/synthetic/test_audit_integration.py`**: audit harness end-to-end with mocked OpenAI + Supabase (5 criterion rows + 1 aggregate row, atomic on failure).
 - **`tests/synthetic/test_dimension_distribution.py`**: per-scenario engagement-score band assertions (`_EXPECTED_AT_RISK` ≤ 30, `_EXPECTED_HEALTHY` ≥ 50).
 - **`tests/test_invariants.py`**: Hypothesis property tests (500 examples per `@given`) for the three highest-value invariants: overall_health weighted-average, routing_confidence ∈ [0,1] across all router outcomes, uuid5 ID stability.
