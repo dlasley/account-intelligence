@@ -35,7 +35,7 @@ cd frontend && npm test -- path/to/file.test.ts
 
 ## Project Overview
 
-An AI-native account-intelligence tool for early-stage AI/SaaS teams — founders, AEs, PMs, CSMs — who need to know what's happening with every account without piecing it together by hand. Customer Success and Account Management incumbents require configuration before they deliver anything, and typically bolt AI onto a rules-engine core. This platform inverts that: it reads the communications that already exist and produces narrative account-health assessments from day one, zero configuration. The wedge is account intelligence from raw signal; contextual outreach drafting and synthesis follow as history accumulates.
+An AI-native account-intelligence tool for early-stage AI/SaaS teams — founders, AEs, PMs, CSMs — who need to know what's happening with every account without piecing it together by hand. Customer Success and Account Management incumbents require configuration before they deliver anything, and typically bolt AI onto a rules-engine core. This platform inverts that: it reads the communications that already exist and produces narrative account-health assessments without per-account configuration. The wedge is account intelligence from raw signal; contextual outreach drafting and synthesis follow as history accumulates.
 
 ## Architecture
 

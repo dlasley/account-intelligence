@@ -1,9 +1,9 @@
 # Account Intelligence
-_Zero-Config Inbound Email · Narrative Health Scoring · Cross-Vendor Audit_
+_Inbound Email Ingestion · Narrative Health Scoring · Cross-Vendor Audit_
 
 An account intelligence tool for early-stage AI/SaaS teams — founders, AEs, and CSMs — who need to know what's happening with every account without spending time piecing it together.
 
-The system reads inbound email and produces narrative account health assessments from day one, without manual configuration or data entry. It inverts the standard customer-success-tool model: signal processing and health scoring happen on first ingest, not after weeks of setup.
+The system reads inbound email and produces narrative account health assessments without per-account configuration or manual data entry. Signal processing and health scoring run on first ingest, and no rules or account records have to be authored first. A deployment still needs a workspace, API keys and secrets (see [Environment Configuration](#environment-configuration)).
 
 ---
 
@@ -69,7 +69,7 @@ See [docs/architecture.md](docs/architecture.md) for pipeline internals, health 
 
 ## Key Design Decisions
 
-**No configuration required before value.** Accounts and contacts are auto-discovered from inbound email domains. The first email to the inbound address creates the account and contact; the first narrative generates without any setup step.
+**No per-account configuration.** Accounts and contacts are auto-discovered from inbound email domains: the first email from an unknown domain creates a candidate account and contact for a user to confirm or reject, so nobody creates account records by hand. The workspace, API keys and secrets listed below are still required.
 
 **Deterministic health scoring, not LLM-decided.** Email engagement health is a pure function of signal count, recency window, and contact diversity — scaled by a per-account `frequency_multiplier`. A product-usage dimension, scored the same deterministic way from telemetry events, carries equal weight alongside email engagement. The LLM narrates; it does not score. Sentiment is extracted from the narrative as an integer (1-100) and wired as a separate health dimension. A fourth dimension, CSM score, is set directly by a human via the `set_csm_score` RPC rather than computed from any signal. Overall health is a weighted average across whichever dimensions currently have an active score — a dimension with none simply drops out of the average, and the remaining weights renormalize rather than treating the missing dimension as zero.
 
