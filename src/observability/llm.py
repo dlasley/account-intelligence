@@ -13,9 +13,9 @@ OTel instrumentors, and every API call emits a ``$ai_generation`` span that Post
 captures via the ``PostHogSpanProcessor``.  The span carries
 ``$ai_model``, ``$ai_latency``, ``$ai_input_tokens``, ``$ai_output_tokens``,
 and ``$ai_total_cost_usd``.  Prompt/response content is NEVER captured — the
-OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT env var is forced to "false"
-at startup regardless of any environment-set value (SOC-2 Type II / ISO 27001
-control — see _do_setup).
+TRACELOOP_TRACE_CONTENT (Anthropic) and OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT
+(OpenAI) env vars are forced to "false" at startup regardless of any environment-set
+value (SOC-2 Type II / ISO 27001 control — see _force_content_capture_off).
 
 These two concerns stay separated:
 - Product events (``src/analytics.py``): who did what, business-level dimensions
@@ -29,11 +29,9 @@ Content capture (developer opt-in only)
 Content capture (prompt + response text in spans) is OFF by default and requires
 a deliberate code change to enable temporarily.  Follow the recommended workflow
 in ``docs/debugging-llm-output.md`` ("Re-enable PostHog content capture for a
-session") — comment out the override line in ``_do_setup``, set
-``POSTHOG_LLM_CAPTURE_CONTENT=true`` in your shell, run against a synthetic
-workspace only, then revert before pushing.  The CI test
-``tests/test_observability_content_capture.py`` will fail any branch that ships
-with the override removed.
+session"), run against a synthetic workspace only, then revert before pushing.
+The CI test ``tests/test_observability_content_capture.py`` will fail any branch
+that ships with content exported on spans.
 
 Usage
 -----
@@ -108,6 +106,27 @@ def setup_llm_observability() -> None:
         logger.warning("LLM observability setup failed — continuing without it", exc_info=True)
 
 
+def _force_content_capture_off() -> None:
+    """Force prompt/response content capture off for every registered instrumentor.
+
+    SOC-2 Type II / ISO 27001 control: no customer LLM content reaches a third-party
+    observability provider. The values are set unconditionally, overriding anything
+    in the environment. Each instrumentor honours a different variable:
+
+    - ``TRACELOOP_TRACE_CONTENT``: ``opentelemetry-instrumentation-anthropic``
+      (Traceloop's package), read on every call; its default when unset is "true".
+    - ``OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT``:
+      ``opentelemetry-instrumentation-openai-v2``, read when the instrumentor is
+      registered, so this must run before ``instrument()``.
+
+    To capture content for a synthetic-data debug session, follow
+    ``docs/debugging-llm-output.md``. ``tests/test_observability_content_capture.py``
+    fails any branch where a real instrumented call exports prompt or completion text.
+    """
+    os.environ["TRACELOOP_TRACE_CONTENT"] = "false"
+    os.environ["OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT"] = "false"
+
+
 def _do_setup(api_key: str) -> None:
     """Internal: perform the actual OTel + instrumentor registration.
 
@@ -124,20 +143,7 @@ def _do_setup(api_key: str) -> None:
     host = os.environ.get("POSTHOG_HOST", "https://us.i.posthog.com")
     deploy_env = os.environ.get("DEPLOY_ENV", "development")
 
-    # SOC-2 Type II / ISO 27001 control: never capture LLM prompt/response content
-    # in production observability. The OTel GenAI env var is FORCED to "false" here
-    # regardless of any environment-set value, including a developer setting
-    # POSTHOG_LLM_CAPTURE_CONTENT=true locally.
-    #
-    # To temporarily enable content capture for a synthetic-data debug session,
-    # follow the recommended workflow in docs/debugging-llm-output.md
-    # ("Re-enable PostHog content capture for a session"). Briefly:
-    # (1) comment out the line below, (2) set the env var to "true" in your shell,
-    # (3) run against a synthetic workspace only, (4) revert before pushing.
-    # The CI regression test in tests/test_observability_content_capture.py will
-    # fail any branch that lands with the override removed — that's the technical
-    # backstop preventing accidental production deploys.
-    os.environ["OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT"] = "false"
+    _force_content_capture_off()
 
     # posthog.distinct_id on the resource is the global identity for all LLM spans
     # from this process.  Per-call context (workspace_slug, account_slug) is a
@@ -159,7 +165,7 @@ def _do_setup(api_key: str) -> None:
 
     # Instrument both LLM client libraries.  The OTel instrumentors wrap the client
     # constructors, so they must be registered before any Anthropic() / OpenAI() call.
-    # content capture is always off (forced via the env var above); pass the kwarg
-    # as belt-and-suspenders in case the instrumentor version reads it before the env var.
-    AnthropicInstrumentor().instrument(capture_content=False)
-    OpenAIInstrumentor().instrument(capture_content=False)
+    # Neither instrumentor accepts a capture argument; both read the environment
+    # variables forced by _force_content_capture_off().
+    AnthropicInstrumentor().instrument()
+    OpenAIInstrumentor().instrument()

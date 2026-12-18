@@ -4,9 +4,9 @@
 
 This codebase auto-instruments every LLM call (Anthropic narrative generation, OpenAI audit) via OpenTelemetry. Spans flow to PostHog as `$ai_generation` events with token counts, latency, cost, model, and other metadata.
 
-**Prompt and response text are NOT captured by default.** [`src/observability/llm.py`](../src/observability/llm.py) hardcodes `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=false` at startup, regardless of any environment variable value. This is a SOC-2 Type II / ISO 27001-aligned control: no customer LLM content flows to a third-party observability provider unless a deliberate, reviewable code change is made.
+**Prompt and response text are NOT captured by default.** [`src/observability/llm.py`](../src/observability/llm.py) hardcodes two environment variables to `false` at startup, regardless of any environment value: `TRACELOOP_TRACE_CONTENT` (read by the Anthropic instrumentor, which captures content when it is unset) and `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` (read by the OpenAI instrumentor). This is a SOC-2 Type II / ISO 27001-aligned control: no customer LLM content flows to a third-party observability provider unless a deliberate, reviewable code change is made.
 
-A CI-enforced regression test ([`tests/test_observability_content_capture.py`](../tests/test_observability_content_capture.py)) verifies the content-capture override is in place on every PR. Any change that removes or weakens it fails CI.
+A CI-enforced regression test ([`tests/test_observability_content_capture.py`](../tests/test_observability_content_capture.py)) makes stubbed Anthropic and OpenAI calls through the real instrumentors and fails if any prompt or completion text reaches an exported span. Any change that removes or weakens the override fails CI.
 
 But content capture is a real debugging capability. PostHog LLM Analytics is uniquely suited for prompt-iteration UI, side-by-side comparisons, LLM-as-judge evaluation on captured content, and post-mortem forensics. **This document is how you use it safely when you need it.**
 
@@ -47,9 +47,10 @@ This method temporarily lifts the content-capture lockdown so the next LLM calls
 
 1. **Create a feature branch** for your debugging session. Never do this on `main`.
 
-2. **Edit [`src/observability/llm.py`](../src/observability/llm.py)** to comment out the line that hardcodes the OTel env var to `"false"`. The line looks like:
+2. **Edit [`src/observability/llm.py`](../src/observability/llm.py)** to comment out the two lines in `_force_content_capture_off()` that hardcode the env vars to `"false"`. They look like:
 
    ```python
+   os.environ["TRACELOOP_TRACE_CONTENT"] = "false"
    os.environ["OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT"] = "false"
    ```
 
@@ -57,13 +58,14 @@ This method temporarily lifts the content-capture lockdown so the next LLM calls
 
    ```python
    # Temporarily disabled for debug session — REVERT BEFORE PUSHING.
+   # os.environ["TRACELOOP_TRACE_CONTENT"] = "false"
    # os.environ["OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT"] = "false"
    ```
 
-3. **Set the env vars in your local shell only** (do NOT commit to `.env`):
+3. **Set the env vars in your local shell only** (do NOT commit to `.env`). Each instrumentor reads its own variable, so set both:
 
    ```bash
-   export POSTHOG_LLM_CAPTURE_CONTENT=true
+   export TRACELOOP_TRACE_CONTENT=true
    export OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true
    ```
 
@@ -77,7 +79,7 @@ This method temporarily lifts the content-capture lockdown so the next LLM calls
 
 ### Why the CI test is the backstop
 
-Process controls (the documented workflow above) rely on developer discipline. The CI test is a technical control: it asserts at the unit-test level that `setup_llm_observability` has forced the OTel content-capture env var to `"false"`. If you commit a version of `llm.py` with the override removed, the test fails. Any PR with a failing CI cannot merge. Production main always has the override in place.
+Process controls (the documented workflow above) rely on developer discipline. The CI test is a technical control: it makes real instrumented Anthropic and OpenAI calls (stubbed HTTP transport, in-memory span exporter) after `_do_setup` and asserts that no prompt or completion text appears on any span. If you commit a version of `llm.py` with the override removed, the test fails. Any PR with a failing CI cannot merge. Production main always has the override in place.
 
 This is the SOC-2 audit-evidence backbone: "we have a CI test that has been green for the audit period, proving the override was in place."
 
@@ -134,7 +136,7 @@ For one-off "what did the LLM see?" questions where you don't need PostHog's UI:
    tracer_provider.add_span_processor(SimpleSpanProcessor(ConsoleSpanExporter()))
    ```
 
-2. Set `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true` in your shell.
+2. Comment out the overrides in `_force_content_capture_off()` and set `TRACELOOP_TRACE_CONTENT=true` and `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true` in your shell.
 
 3. Run. Span content prints to stdout in JSON format.
 
@@ -189,7 +191,7 @@ Three layers of control prevent inadvertent customer-PII transfer to PostHog:
 
 | Layer | Mechanism | Failure mode prevented |
 |---|---|---|
-| **1. Code-level override + CI test** | `src/observability/llm.py` forces the OTel env var to `"false"` at startup. A unit test asserts the override is in place. CI blocks any PR that removes it. | Developer forgets to revert local changes before pushing. |
+| **1. Code-level override + CI test** | `src/observability/llm.py` forces `TRACELOOP_TRACE_CONTENT` and `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` to `"false"` at startup. A test asserts that real instrumented calls export no content. CI blocks any PR that removes it. | Developer forgets to revert local changes before pushing. |
 | **2. Separate dev PostHog project** | Operator-level: production API key is distinct from dev API key. Production never has the override removed; dev project receives only debug traffic. | Local debug session pollutes the production project. |
 | **3. Runtime workspace guard** | Code-level: at the LLM call site, if content capture is enabled, assert `workspace.is_synthetic == true` before allowing the call. Refuse if false. | Developer accidentally runs the recommended method against a real-customer workspace. |
 
@@ -200,7 +202,7 @@ Layer 1 is in place. Layers 2 and 3 are on the post-push punch list — they har
 ## What NOT to do
 
 - Do NOT remove the override in `src/observability/llm.py` for any reason that isn't a deliberate, time-bounded debug session
-- Do NOT set `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true` in any Cloud Run / production environment variable
+- Do NOT set `TRACELOOP_TRACE_CONTENT=true` or `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true` in any Cloud Run / production environment variable
 - Do NOT enable content capture against a workspace that contains real customer data, ever
 - Do NOT commit any change to `src/observability/llm.py` that enables content capture by default
 - Do NOT bypass the CI regression test (no `pytest.mark.skip`, no test deletion). If you need to enable content capture for a debugging session, do it locally on a branch you don't merge.

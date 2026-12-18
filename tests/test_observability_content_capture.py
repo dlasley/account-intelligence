@@ -1,74 +1,171 @@
-"""SOC-2 / ISO 27001 regression gate for LLM content-capture suppression.
+"""Regression gate: LLM prompt/response content must never reach exported telemetry.
 
-This module exists solely to prevent accidental removal of the forced
-OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=false override in
-src/observability/llm.py.  If that override is removed or weakened, this
-test fails CI before the branch can merge.
+Runs the real Anthropic and OpenAI OpenTelemetry instrumentors (installed
+packages, not mocks) through ``_do_setup`` against stubbed HTTP transports, with
+the content-capture environment variables set to hostile values, and asserts that
+neither the prompt nor the completion text appears on any exported span or log record.
+
+Each instrumentor honours a different switch (Anthropic reads
+``TRACELOOP_TRACE_CONTENT`` per call; OpenAI reads
+``OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT`` when instrumented), so the
+test drives both end to end rather than asserting on any one variable.
 """
 
-import os
-from unittest.mock import MagicMock, patch
+import json
+
+import httpx
+import pytest
+from opentelemetry import trace
+from opentelemetry._logs import _internal as _logs_internal
+from opentelemetry.sdk._logs import LoggerProvider
+from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter, SimpleLogRecordProcessor
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+PROMPT_TEXT = "PROMPT-SENTINEL-jane.doe@example.com-renewal-risk"
+COMPLETION_TEXT = "COMPLETION-SENTINEL-escalate-to-cfo"
+
+CONTENT_ENV_VARS = (
+    "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT",
+    "TRACELOOP_TRACE_CONTENT",
+)
 
 
-def test_setup_llm_observability_forces_otel_content_capture_off():
-    """SOC-2 Type II / ISO 27001 control gate.
+@pytest.fixture
+def telemetry(monkeypatch):
+    """Run ``_do_setup`` with the PostHog exporter swapped for an in-memory one."""
+    from opentelemetry.instrumentation.anthropic import AnthropicInstrumentor
+    from opentelemetry.instrumentation.openai_v2 import OpenAIInstrumentor
 
-    src/observability/llm.py must force OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT
-    to "false" at startup, regardless of any environment-set value. This test fails
-    any branch that removes or weakens the override.
+    from src.observability import llm
 
-    To temporarily enable content capture for a synthetic-data debug session,
-    see docs/debugging-llm-output.md ("Re-enable PostHog content capture for
-    a session") — but the change must NOT land in main. This test is the CI
-    backstop.
-    """
-    from src.observability.llm import _do_setup
+    for name in CONTENT_ENV_VARS:
+        monkeypatch.setenv(name, "true")
 
-    # Start with the env var explicitly set to "true" so we'd detect if the
-    # override is absent (a no-op _do_setup would leave it as "true").
-    env_before = os.environ.pop("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", None)
-    os.environ["OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT"] = "true"
+    exporter = InMemorySpanExporter()
+    provider_holder: list[TracerProvider] = []
 
+    class _InMemoryProcessor(SimpleSpanProcessor):
+        def __init__(self, api_key: str, host: str):
+            super().__init__(exporter)
+
+    # The instrumentors resolve the global provider lazily; point that lookup at the
+    # provider _do_setup builds so the test does not depend on set-once global state.
+    monkeypatch.setattr(trace, "set_tracer_provider", provider_holder.append)
+    monkeypatch.setattr(trace, "get_tracer_provider", lambda: provider_holder[0])
+    monkeypatch.setattr("posthog.ai.otel.PostHogSpanProcessor", _InMemoryProcessor)
+
+    # The OpenAI instrumentor emits message content as OTel log records, so those are
+    # captured too; a configured log exporter would ship them off the host.
+    log_exporter = InMemoryLogRecordExporter()
+    logger_provider = LoggerProvider()
+    logger_provider.add_log_record_processor(SimpleLogRecordProcessor(log_exporter))
+    monkeypatch.setattr(_logs_internal, "get_logger_provider", lambda: logger_provider)
+
+    llm._do_setup("phc_test_key")
     try:
-        # Patch all heavy OTel/PostHog imports inside _do_setup so the test
-        # runs without real instrumentation packages being fully initialized.
-        fake_instrumentor = MagicMock()
-        fake_instrumentor.instrument = MagicMock()
-
-        with patch.dict(
-            "sys.modules",
-            {
-                "opentelemetry": MagicMock(),
-                "opentelemetry.trace": MagicMock(),
-                "opentelemetry.instrumentation.anthropic": MagicMock(
-                    AnthropicInstrumentor=lambda: fake_instrumentor
-                ),
-                "opentelemetry.instrumentation.openai_v2": MagicMock(
-                    OpenAIInstrumentor=lambda: fake_instrumentor
-                ),
-                "opentelemetry.sdk.resources": MagicMock(
-                    SERVICE_NAME="service.name",
-                    Resource=MagicMock(return_value=MagicMock()),
-                ),
-                "opentelemetry.sdk.trace": MagicMock(
-                    TracerProvider=MagicMock(return_value=MagicMock())
-                ),
-                "posthog.ai.otel": MagicMock(
-                    PostHogSpanProcessor=MagicMock(return_value=MagicMock())
-                ),
-            },
-        ):
-            _do_setup("phc_test_key_for_ci")
-
-        # THE ASSERTION: the override must have forced the env var to "false".
-        assert os.environ.get("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT") == "false", (
-            "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT must be forced to 'false' by "
-            "src/observability/llm.py._do_setup — the SOC-2 content-capture override is missing. "
-            "See docs/debugging-llm-output.md for the approved opt-in workflow."
-        )
+        yield ExportedTelemetry(exporter, log_exporter)
     finally:
-        # Restore env state.
-        if env_before is not None:
-            os.environ["OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT"] = env_before
-        else:
-            os.environ.pop("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", None)
+        AnthropicInstrumentor().uninstrument()
+        OpenAIInstrumentor().uninstrument()
+
+
+class ExportedTelemetry:
+    def __init__(self, spans: InMemorySpanExporter, logs: InMemoryLogRecordExporter):
+        self._spans = spans
+        self._logs = logs
+
+    def span_count(self) -> int:
+        return len(self._spans.get_finished_spans())
+
+    def text(self) -> str:
+        """Every exported span attribute, span event and log record, serialised."""
+        return json.dumps(
+            {
+                "spans": [
+                    {
+                        "attributes": dict(span.attributes or {}),
+                        "events": [(e.name, dict(e.attributes or {})) for e in span.events],
+                    }
+                    for span in self._spans.get_finished_spans()
+                ],
+                "logs": [
+                    {
+                        "body": record.log_record.body,
+                        "attributes": dict(record.log_record.attributes or {}),
+                    }
+                    for record in self._logs.get_finished_logs()
+                ],
+            },
+            default=str,
+        )
+
+
+def test_anthropic_call_exports_no_prompt_or_completion_content(telemetry):
+    import anthropic
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "id": "msg_1",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-test",
+                "content": [{"type": "text", "text": COMPLETION_TEXT}],
+                "stop_reason": "end_turn",
+                "stop_sequence": None,
+                "usage": {"input_tokens": 11, "output_tokens": 7},
+            },
+        )
+
+    client = anthropic.Anthropic(
+        api_key="sk-test",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    client.messages.create(
+        model="claude-test",
+        max_tokens=16,
+        messages=[{"role": "user", "content": PROMPT_TEXT}],
+    )
+
+    assert telemetry.span_count(), "the Anthropic instrumentor produced no span"
+    assert PROMPT_TEXT not in telemetry.text()
+    assert COMPLETION_TEXT not in telemetry.text()
+
+
+def test_openai_call_exports_no_prompt_or_completion_content(telemetry):
+    import openai
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "id": "chatcmpl-1",
+                "object": "chat.completion",
+                "created": 1,
+                "model": "gpt-test",
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": COMPLETION_TEXT},
+                    }
+                ],
+                "usage": {"prompt_tokens": 11, "completion_tokens": 7, "total_tokens": 18},
+            },
+        )
+
+    client = openai.OpenAI(
+        api_key="sk-test",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    client.chat.completions.create(
+        model="gpt-test",
+        messages=[{"role": "user", "content": PROMPT_TEXT}],
+    )
+
+    assert telemetry.span_count(), "the OpenAI instrumentor produced no span"
+    assert PROMPT_TEXT not in telemetry.text()
+    assert COMPLETION_TEXT not in telemetry.text()

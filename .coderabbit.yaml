@@ -207,8 +207,9 @@ reviews:
     - path: "src/observability/**"
       instructions: >-
         Prompt and response CONTENT capture is hardcoded off at startup
-        (OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=false), overriding
-        any environment value. This is a deliberate compliance control guarded
+        (TRACELOOP_TRACE_CONTENT=false for the Anthropic instrumentor,
+        OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=false for the OpenAI
+        one), overriding any environment value. This is a deliberate compliance control guarded
         by a CI test, not a default worth tidying. Flag any change that makes
         it env-configurable or removes the override.
 
