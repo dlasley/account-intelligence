@@ -1,11 +1,7 @@
 name: Tests
 
-# The test suite and linters had no CI at all: audit-narratives.yml gates
-# narrative quality and doc-freshness.yml gates recomputable doc claims, but
-# nothing ran pytest, vitest, or a linter on a pull request. This does.
-#
-# Needs no secrets and touches no external service, so it runs on every push and
-# PR rather than behind the `production` environment gate the audit workflow uses.
+# Runs pytest, vitest and the linters. Needs no secrets and touches no external
+# service, so it runs on every push and PR.
 on:
   push:
     branches: [main]

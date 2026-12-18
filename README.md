@@ -79,7 +79,7 @@ See [docs/architecture.md](docs/architecture.md) for pipeline internals, health 
 
 **Fire-and-log post-narrative scoring.** Health dimension scoring runs after narrative generation as a separate step that never fails the narrative. A scoring failure is logged and skipped; the narrative is always persisted.
 
-**Synthetic data + cross-vendor audit.** A YAML-declarative synthetic data generator (ADR-015) produces reproducible signal corpora that flow through the production pipeline without bypass. Generated narratives are graded by an OpenAI GPT-5-mini auditor (ADR-016) on five criteria — faithfulness, coverage, calibration, hallucination, tone-fit — with results persisted to `narrative_audits` + `narrative_audit_runs`. The audit gates per-PR merges (via a GitHub Actions `production` environment that injects secrets only after maintainer approval) and runs nightly to track narrative-quality drift over time.
+**Synthetic data + cross-vendor audit.** A YAML-declarative synthetic data generator (ADR-015) produces reproducible signal corpora that flow through the production pipeline without bypass. Generated narratives are graded by an OpenAI GPT-5-mini auditor (ADR-016) on five criteria — faithfulness, coverage, calibration, hallucination, tone-fit — with results persisted to `narrative_audits` + `narrative_audit_runs`. Audits run on demand, locally or by manual dispatch of a GitHub Actions workflow, and an audit pass on a representative slice is the exit criterion for any change to narrative output.
 
 **Webhook security tradeoff.** SendGrid Inbound Parse does not support custom request headers. The webhook secret is passed as a `?token=` query parameter, which appears in Cloud Run request logs (IAM-access-controlled). This is a documented accepted tradeoff. See [docs/architecture.md](docs/architecture.md) for the full decision.
 
@@ -170,7 +170,7 @@ account-intelligence/
 ├── docs/
 │   └── architecture.md           # Pipeline internals, routing cascade, health design, audit harness
 ├── .github/workflows/
-│   └── audit-narratives.yml      # Per-PR + nightly cron narrative-audit gate (ADR-016)
+│   └── audit-narratives.yml      # Manually dispatched narrative audit (ADR-016)
 ├── Dockerfile                    # Cloud Run container (non-root, port 8080)
 └── pyproject.toml                # uv + hatch build; ruff config; pytest config; openai + hypothesis deps
 ```

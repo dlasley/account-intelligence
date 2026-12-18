@@ -387,12 +387,12 @@ narrative_audit_runs  ← 1 aggregate row (overall_passed, hard_gate_failures,
   Both committed atomically via compensating delete on aggregate-row failure
 ```
 
-**Triggers** (per ADR-016 D5):
-- Per-PR (`audit_source='ci'`, gates merge): GitHub Actions workflow at `.github/workflows/audit-narratives.yml`, `environment: production` requires maintainer approval before secret injection (defense against compromised-collaborator key exfil).
-- Nightly cron (`'nightly'`, trend tracking): same workflow, scheduled trigger.
-- Manual CLI (`'manual'`, ad-hoc): `uv run python scripts/audit_narratives.py --audit-source manual --write-db`. Used locally against dev Supabase.
+**Triggers**: audits run on demand, with `audit_source='manual'`.
+- Locally: `uv run python scripts/audit_narratives.py --audit-source manual --write-db`.
+- GitHub Actions: manual dispatch of `.github/workflows/audit-narratives.yml`, which reads its secrets from the `production` environment.
+- `ci` and `nightly` remain valid `audit_source` values in the schema for a PR gate or a scheduled run; no workflow uses them.
 
-**Gating**: any single hard-gate failure on any narrative blocks the PR. Strict, no aggregation. Cost ~$0.055/run for the 11-narrative corpus; `AUDIT_MAX_COST_USD` env var caps it at $0.50 by default.
+**Gating**: any single hard-gate failure on any narrative fails the run (exit code 1). Strict, no aggregation. Cost ~$0.055/run for the 11-narrative corpus; `AUDIT_MAX_COST_USD` env var caps it at $0.50 by default.
 
 **`audit_run_id` format** (D11): `ci_<sha8>_<unix-ts>` / `nightly_<YYYY-MM-DD>` / `manual_<hint>_<unix-ts>`. CHECK constraint on both tables enforces the regex.
 
@@ -731,7 +731,7 @@ flowchart TB
 Three things this surfaces:
 1. **The analytics wrapper sits between the platform and PostHog** (yellow, deliberately the only 3-pixel-stroke node). Swapping providers means rewriting the wrapper body; nothing else moves.
 2. **The synthetic-data path is a parallel route into the same pipeline**, not a bypass. Same `process_event()` / `normalize_product_event()` entry points as production traffic.
-3. **The audit loop is separate from the narrative loop** — different LLM provider (OpenAI vs Anthropic), different trigger (PR + nightly vs per-account), different storage tables.
+3. **The audit loop is separate from the narrative loop** — different LLM provider (OpenAI vs Anthropic), different trigger (on demand vs per-account), different storage tables.
 
 What it doesn't show clearly: the tenancy hierarchy (workspace → account → contact → signal). For that, see Diagram A.
 
